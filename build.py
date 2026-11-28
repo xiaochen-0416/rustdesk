@@ -34,14 +34,14 @@ def _apply_custom_patches():
         def run(args):
             return _sp.run(args, cwd=repo, stdout=_sp.PIPE, stderr=_sp.STDOUT)
         if run(["git", "apply", "--reverse", "--check", patch]).returncode == 0:
-            print("custom patch already applied: " + os.path.basename(patch))
+            sys.stderr.write("custom patch already applied: " + os.path.basename(patch) + "\n")
             continue
         r = run(["git", "apply", patch])
         if r.returncode != 0:
             sys.stderr.write("ERROR: failed to apply " + os.path.basename(patch) + ": " + r.stdout.decode("utf-8", "replace") + "\n")
             sys.exit(-1)
         else:
-            print("custom patch applied: " + os.path.basename(patch))
+            sys.stderr.write("custom patch applied: " + os.path.basename(patch) + "\n")
 
 _apply_custom_patches()
 # === end custom ===
