@@ -1,1 +1,4 @@
 * text=auto
+# custom patches must keep LF for git apply
+.github/patches/*.patch -text
+.github/patches/*.diff -text

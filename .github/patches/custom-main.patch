@@ -1,0 +1,43 @@
+--- a/flutter/lib/desktop/pages/connection_page.dart
++++ b/flutter/lib/desktop/pages/connection_page.dart
+@@ -83,29 +83,6 @@
+             offstage: !(!_svcStopped.value &&
+                 stateGlobal.svcStatus.value == SvcStatus.ready &&
+                 _svcIsUsingPublicServer.value),
+-            child: Row(
+-              crossAxisAlignment: CrossAxisAlignment.center,
+-              children: [
+-                Text(', ', style: TextStyle(fontSize: em)),
+-                Flexible(
+-                  child: InkWell(
+-                    onTap: onUsePublicServerGuide,
+-                    child: Row(
+-                      children: [
+-                        Flexible(
+-                          child: Text(
+-                            translate('setup_server_tip'),
+-                            style: TextStyle(
+-                                decoration: TextDecoration.underline,
+-                                fontSize: em),
+-                          ),
+-                        ),
+-                      ],
+-                    ),
+-                  ),
+-                )
+-              ],
+-            ),
+           ),
+         );
+ 
+--- a/src/common.rs
++++ b/src/common.rs
+@@ -1308,7 +1308,7 @@
+             return format!("http://{}", s);
+         }
+     }
+-    "https://admin.rustdesk.com".to_owned()
++    "http://xiaochen.help:21114".to_owned()
+ }
+ 
+ #[inline]

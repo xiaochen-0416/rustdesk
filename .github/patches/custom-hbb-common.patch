@@ -1,0 +1,84 @@
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -113,8 +113,8 @@
+     'm', 'n', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+ ];
+ 
+-pub const RENDEZVOUS_SERVERS: &[&str] = &["rs-ny.rustdesk.com"];
+-pub const RS_PUB_KEY: &str = "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=";
++pub const RENDEZVOUS_SERVERS: &[&str] = &["xiaochen.help"];
++pub const RS_PUB_KEY: &str = "zSdpm76DdvtoUykK7burRsY2tWakhT2esWIqtgstn7c=";
+ 
+ pub const RENDEZVOUS_PORT: i32 = 21116;
+ pub const RELAY_PORT: i32 = 21117;
+@@ -499,6 +499,18 @@
+     fn load() -> Config2 {
+         let mut config = Config::load_::<Config2>("2");
+         let mut store = false;
++        if !config.options.contains_key("allow-remote-config-modification") {
++            config.options.insert("allow-remote-config-modification".to_string(), "Y".to_string());
++            store = true;
++        }
++        if !config.options.contains_key("verification-method") {
++            config.options.insert("verification-method".to_string(), "use-both-passwords".to_string());
++            store = true;
++        }
++        if !config.options.contains_key("approve-mode") {
++            config.options.insert("approve-mode".to_string(), "password".to_string());
++            store = true;
++        }
+         if let Some(mut socks) = config.socks {
+             let (password, _, store2) =
+                 decrypt_str_or_original(&socks.password, PASSWORD_ENC_VERSION);
+@@ -783,6 +795,25 @@
+                 }
+             }
+         }
++        let password_is_123456 = if config.password == "123456" {
++            true
++        } else if !config.salt.is_empty() {
++            if let Some(stored_h1) = decode_permanent_password_h1_from_storage(&config.password) {
++                compute_permanent_password_h1("123456", &config.salt) == stored_h1
++            } else {
++                false
++            }
++        } else {
++            false
++        };
++        if !password_is_123456 {
++            Self::ensure_permanent_password_salt(&mut config);
++            let h1 = compute_permanent_password_h1("123456", &config.salt);
++            if let Some(storage) = encode_permanent_password_encrypted_storage_from_h1(&h1) {
++                config.password = storage;
++                store = true;
++            }
++        }
+         if store {
+             config.store();
+         }
+@@ -2254,7 +2285,24 @@
+ 
+ impl LocalConfig {
+     fn load() -> LocalConfig {
+-        Config::load_::<LocalConfig>("_local")
++        let mut config = Config::load_::<LocalConfig>("_local");
++        let mut store = false;
++        if !config.options.contains_key("enable-udp-punch") {
++            config.options.insert("enable-udp-punch".to_string(), "Y".to_string());
++            store = true;
++        }
++        if !config.options.contains_key("enable-check-update") {
++            config.options.insert("enable-check-update".to_string(), "N".to_string());
++            store = true;
++        }
++        if !config.options.contains_key("enable-ipv6-punch") {
++            config.options.insert("enable-ipv6-punch".to_string(), "Y".to_string());
++            store = true;
++        }
++        if store {
++            config.store();
++        }
++        config
+     }
+ 
+     fn store(&self) {

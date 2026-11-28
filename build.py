@@ -20,6 +20,32 @@ from pathlib import Path
 # packaging container runs 3.6 and chdir's into flutter/ before it reaches the libdrmtap code.
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 
+# === custom: apply local customizations (idempotent) ===
+def _apply_custom_patches():
+    import subprocess as _sp
+    patch_dir = os.path.join(REPO_ROOT, ".github", "patches")
+    targets = [
+        (REPO_ROOT, os.path.join(patch_dir, "custom-main.patch")),
+        (os.path.join(REPO_ROOT, "libs", "hbb_common"), os.path.join(patch_dir, "custom-hbb-common.patch")),
+    ]
+    for repo, patch in targets:
+        if not os.path.exists(patch):
+            continue
+        def run(args):
+            return _sp.run(args, cwd=repo, stdout=_sp.PIPE, stderr=_sp.STDOUT)
+        if run(["git", "apply", "--reverse", "--check", patch]).returncode == 0:
+            print("custom patch already applied: " + os.path.basename(patch))
+            continue
+        r = run(["git", "apply", patch])
+        if r.returncode != 0:
+            sys.stderr.write("ERROR: failed to apply " + os.path.basename(patch) + ": " + r.stdout.decode("utf-8", "replace") + "\n")
+            sys.exit(-1)
+        else:
+            print("custom patch applied: " + os.path.basename(patch))
+
+_apply_custom_patches()
+# === end custom ===
+
 windows = platform.platform().startswith('Windows')
 osx = platform.platform().startswith(
     'Darwin') or platform.platform().startswith("macOS")
