@@ -86,7 +86,8 @@ class ConnectStatus: Reactor.Component {
             return translate('connecting_status');
         }
         if (!handler.using_public_server()) return translate('Ready');
-        return <span>{translate("Ready")}, <span .link #setup-server>{translate("setup_server_tip")}</span></span>;
+        // [定制] 已移除底部"自建服务器"提示（setup_server_tip）
+        return translate('Ready');
     }
 
     event click $(#start-service) () {
