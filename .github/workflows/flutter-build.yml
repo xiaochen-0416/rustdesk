@@ -239,6 +239,30 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # windows-11-arm Git Bash lacks unzip; flutter-action uses it to extract the Flutter
+      # SDK on Windows. Provide a tiny shim that forwards to tar (available on the runner),
+      # so the SDK is installed before the arm64 Dart bootstrap step.
+      - name: Provide unzip shim on Windows ARM
+        if: ${{ matrix.job.arch == 'aarch64' }}
+        shell: bash
+        run: |
+          shimDir="$RUNNER_TEMP/unzip-shim"
+          mkdir -p "$shimDir"
+          cat > "$shimDir/unzip" <<'EOF'
+          #!/bin/sh
+          archive=""
+          dest=""
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o) shift ;;
+              -d) dest="$2"; shift 2 ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          tar -xf "$archive" -C "$dest"
+          EOF
+          chmod +x "$shimDir/unzip"
+          echo "$shimDir" >> "$GITHUB_PATH"
       - name: Install flutter
         id: flutter
         # arm64 builds with FLUTTER_WINDOWS_ARM_VERSION (>=3.44); x64 stays on FLUTTER_VERSION.
