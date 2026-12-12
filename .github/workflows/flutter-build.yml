@@ -240,27 +240,37 @@ jobs:
           version: ${{ env.LLVM_VERSION }}
 
       # Git Bash on ALL Windows runners lacks unzip. flutter-action uses it to extract the
-      # Flutter SDK, and later steps unzip usbmmidd_v2.zip, so provide a shim forwarding to
-      # tar on every Windows job (x64/i686/arm64). --force-local is required: without it tar
-      # treats the drive colon in D:\... as a remote host ("Cannot connect to D:").
+      # Flutter SDK (a .zip), and later steps unzip usbmmidd_v2.zip, so provide a shim that
+      # forwards to 7-Zip (preinstalled on GitHub Windows runners). Do NOT use tar here:
+      # GNU tar cannot read .zip ("This does not look like a tar archive") and silently
+      # produces an empty dir, which later breaks `mv "$EXTRACT_PATH/flutter"`.
       - name: Provide unzip shim on Windows
         if: ${{ runner.os == 'Windows' }}
         shell: bash
         run: |
           shimDir="$RUNNER_TEMP/unzip-shim"
           mkdir -p "$shimDir"
-          cat > "$shimDir/unzip" <<'EOF'
+          sevenZ="/c/Program Files/7-Zip/7z.exe"
+          [ -x "$sevenZ" ] || sevenZ="$(command -v 7z || true)"
+          if [ -z "$sevenZ" ]; then
+            echo "::error::Neither 7-Zip nor 7z found; cannot provide unzip shim"
+            exit 1
+          fi
+          cat > "$shimDir/unzip" <<EOF
           #!/bin/sh
           archive=""
           dest=""
-          while [ $# -gt 0 ]; do
-            case "$1" in
+          while [ \$# -gt 0 ]; do
+            case "\$1" in
               -q|-o|-qq) shift ;;
-              -d) dest="$2"; shift 2 ;;
-              *) archive="$1"; shift ;;
+              -d) dest="\$2"; shift 2 ;;
+              *) archive="\$1"; shift ;;
             esac
           done
-          tar --force-local -xf "$archive" -C "${dest:-.}"
+          "$sevenZ" x -y -o"\${dest:-.}" "\$archive" >/dev/null || {
+            echo "unzip shim: 7z failed to extract \$archive" >&2
+            exit 1
+          }
           EOF
           chmod +x "$shimDir/unzip"
           echo "$shimDir" >> "$GITHUB_PATH"
@@ -689,6 +699,40 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+
+      # The sciter job also calls unzip (usbmmidd_v2.zip). Git Bash here lacks unzip, so
+      # install the same 7-Zip-backed shim used by the flutter job. 7z preserves paths,
+      # unlike tar which cannot read .zip at all.
+      - name: Provide unzip shim on Windows (sciter)
+        if: ${{ runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          shimDir="$RUNNER_TEMP/unzip-shim"
+          mkdir -p "$shimDir"
+          sevenZ="/c/Program Files/7-Zip/7z.exe"
+          [ -x "$sevenZ" ] || sevenZ="$(command -v 7z || true)"
+          if [ -z "$sevenZ" ]; then
+            echo "::error::Neither 7-Zip nor 7z found; cannot provide unzip shim"
+            exit 1
+          fi
+          cat > "$shimDir/unzip" <<EOF
+          #!/bin/sh
+          archive=""
+          dest=""
+          while [ \$# -gt 0 ]; do
+            case "\$1" in
+              -q|-o|-qq) shift ;;
+              -d) dest="\$2"; shift 2 ;;
+              *) archive="\$1"; shift ;;
+            esac
+          done
+          "$sevenZ" x -y -o"\${dest:-.}" "\$archive" >/dev/null || {
+            echo "unzip shim: 7z failed to extract \$archive" >&2
+            exit 1
+          }
+          EOF
+          chmod +x "$shimDir/unzip"
+          echo "$shimDir" >> "$GITHUB_PATH"
 
       - name: Install LLVM and Clang
         uses: rustdesk-org/install-llvm-action-32bit@6aa7d9ad3df84dff01cd4596dd0fc880a7f47fce # no release tag; commit 2026-05-26
@@ -2596,18 +2640,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-riscv64-linux-gnu \
             g++-riscv64-linux-gnu clang libclang-dev lld cmake ninja-build meson pkg-config \
             make libssl-dev libsodium-dev qemu-user-static
-          # Ensure the riscv64 *native* runtime libs are present before the -dev batch below.
-          # Otherwise apt can abort with "libc6:riscv64 depends on libgcc-s1:riscv64 but it is
-          # not going to be installed" when archive/ports mirror versions are briefly out of
-          # sync. Install them first, then repair any half-configured state with -f.
-          sudo apt-get install -y --no-install-recommends libgcc-s1:riscv64 libstdc++6:riscv64 || {
-            echo "::warning::riscv64 runtime libs failed against archive/ports; retrying with default runner mirrors"
-            sudo cp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources.custom
-            sudo sed -i 's|^URIs: .*|URIs: http://azure.archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources
-            sudo apt-get update -y
-            sudo apt-get install -y --no-install-recommends libgcc-s1:riscv64 libstdc++6:riscv64
-            sudo apt-get -f install -y
-          }
+          # NOTE: do NOT pre-install libgcc-s1:riscv64 / libstdc++6:riscv64 separately.
+          # gcc-14-base is Multi-Arch: same; installing only the riscv64 runtime libs first
+          # makes apt resolve gcc-14-base:riscv64 against a mismatched amd64 version and abort
+          # with "held broken packages". Install the whole -dev batch below as one transaction
+          # (the upstream layout) so apt resolves the multi-arch set together.
           # linux-libc-dev (amd64) is named so apt upgrades the runner's copy to the riscv64
           # version when new kernel headers came out after the runner image was built.
           sudo apt-get install -y --no-install-recommends linux-libc-dev \
