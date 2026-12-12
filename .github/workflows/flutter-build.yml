@@ -239,11 +239,12 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
-      # windows-11-arm Git Bash lacks unzip; flutter-action uses it to extract the Flutter
-      # SDK on Windows. Provide a tiny shim that forwards to tar (available on the runner),
-      # so the SDK is installed before the arm64 Dart bootstrap step.
-      - name: Provide unzip shim on Windows ARM
-        if: ${{ matrix.job.arch == 'aarch64' }}
+      # Git Bash on ALL Windows runners lacks unzip. flutter-action uses it to extract the
+      # Flutter SDK, and later steps unzip usbmmidd_v2.zip, so provide a shim forwarding to
+      # tar on every Windows job (x64/i686/arm64). --force-local is required: without it tar
+      # treats the drive colon in D:\... as a remote host ("Cannot connect to D:").
+      - name: Provide unzip shim on Windows
+        if: ${{ runner.os == 'Windows' }}
         shell: bash
         run: |
           shimDir="$RUNNER_TEMP/unzip-shim"
@@ -254,12 +255,12 @@ jobs:
           dest=""
           while [ $# -gt 0 ]; do
             case "$1" in
-              -q|-o) shift ;;
+              -q|-o|-qq) shift ;;
               -d) dest="$2"; shift 2 ;;
               *) archive="$1"; shift ;;
             esac
           done
-          tar -xf "$archive" -C "$dest"
+          tar --force-local -xf "$archive" -C "${dest:-.}"
           EOF
           chmod +x "$shimDir/unzip"
           echo "$shimDir" >> "$GITHUB_PATH"
@@ -2595,6 +2596,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-riscv64-linux-gnu \
             g++-riscv64-linux-gnu clang libclang-dev lld cmake ninja-build meson pkg-config \
             make libssl-dev libsodium-dev qemu-user-static
+          # Ensure the riscv64 *native* runtime libs are present before the -dev batch below.
+          # Otherwise apt can abort with "libc6:riscv64 depends on libgcc-s1:riscv64 but it is
+          # not going to be installed" when archive/ports mirror versions are briefly out of
+          # sync. Install them first, then repair any half-configured state with -f.
+          sudo apt-get install -y --no-install-recommends libgcc-s1:riscv64 libstdc++6:riscv64 || {
+            echo "::warning::riscv64 runtime libs failed against archive/ports; retrying with default runner mirrors"
+            sudo cp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources.custom
+            sudo sed -i 's|^URIs: .*|URIs: http://azure.archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get update -y
+            sudo apt-get install -y --no-install-recommends libgcc-s1:riscv64 libstdc++6:riscv64
+            sudo apt-get -f install -y
+          }
           # linux-libc-dev (amd64) is named so apt upgrades the runner's copy to the riscv64
           # version when new kernel headers came out after the runner image was built.
           sudo apt-get install -y --no-install-recommends linux-libc-dev \
