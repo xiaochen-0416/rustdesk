@@ -1317,7 +1317,9 @@ fn get_api_server_(api: String, custom: String) -> String {
             return format!("http://{}", s);
         }
     }
-    "https://admin.rustdesk.com".to_owned()
+    // [xiaochen] 内置地址簿 API（定制项 3.4）：不写入 options，设置页输入框保持为空；
+    // 用户显式填写 api-server 或 custom-rendezvous-server 时，上面的分支仍优先。
+    config::API_SERVER.to_owned()
 }
 
 #[inline]
