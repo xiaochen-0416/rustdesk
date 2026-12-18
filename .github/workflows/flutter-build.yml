@@ -75,11 +75,6 @@ env:
   PUBLISH_UPDATE_METADATA: "${{ inputs.publish-update-metadata }}"
   # [custom] sentinel "-2" disables all signing steps (no signing secrets here)
   SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}-2"
-  # [custom] build-time account for automatic address book login (doc 3.6).
-  # Unset -> no auto login; credentials are never sent to any other host.
-  RS_LOGIN_USER: "${{ secrets.RS_LOGIN_USER }}"
-  RS_LOGIN_PASSWORD: "${{ secrets.RS_LOGIN_PASSWORD }}"
-  RS_API_SERVER: "${{ secrets.RS_API_SERVER }}"
 
 # Builds that publish (upload-artifact: nightly and tags) neither restore nor save a cache: the
 # vcpkg binary, run-vcpkg, run-on-arch image and bridge caches are skipped there, and so is exporting
