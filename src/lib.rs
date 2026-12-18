@@ -68,6 +68,9 @@ mod ui_interface;
 mod ui_session_interface;
 
 mod hbbs_http;
+// [xiaochen custom] only the Flutter client needs the build-time login account.
+#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
+mod auto_login;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub mod clipboard_file;

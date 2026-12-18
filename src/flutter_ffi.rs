@@ -1868,6 +1868,9 @@ pub fn cm_get_clients_length() -> usize {
 pub fn main_init(app_dir: String, custom_client_config: String) {
     initialize(&app_dir, &custom_client_config);
     crate::keyboard::shortcuts::reload_from_config();
+    // [xiaochen custom] prefill api-server and auto login to the address book.
+    // Runs before Flutter's refreshCurrentUser(), so the token is already set.
+    crate::auto_login::auto_login_if_needed();
 }
 
 pub fn main_device_id(id: String) {
