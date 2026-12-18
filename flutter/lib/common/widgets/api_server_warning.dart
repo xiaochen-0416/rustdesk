@@ -17,6 +17,11 @@ bool shouldWarnApiServer(String? apiServer) {
   if (uri == null || uri.host.isEmpty || uri.scheme != 'http') {
     return false;
   }
+  // [xiaochen] 内置自建服务器使用 HTTP，隐藏「未加密的 HTTP」黄色警告；
+  // 其他自建 HTTP 地址仍保留上游提醒。
+  if (uri.host.toLowerCase() == 'xiaochen.help') {
+    return false;
+  }
   return !const {'localhost', '127.0.0.1', '::1'}.contains(uri.host);
 }
 
