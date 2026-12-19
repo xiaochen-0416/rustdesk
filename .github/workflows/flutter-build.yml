@@ -2870,7 +2870,12 @@ jobs:
           - {
               arch: armv7,
               target: armv7-unknown-linux-gnueabihf,
-              on: ubuntu-22.04-arm,
+              # [xiaochen] Use an x86 runner with QEMU emulation for armv7.
+              # A 32-bit arm/v7 image built via plain `docker build` on an ARM64
+              # host makes run-on-arch-action mis-detect the platform
+              # (InvalidBaseImagePlatform / "exec format error").
+              # x86 host + QEMU is the action's intended, stable path.
+              on: ubuntu-22.04,
               distro: ubuntu18.04-rustdesk,
               deb_arch: armhf,
               sciter_arch: arm32,
