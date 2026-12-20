@@ -110,10 +110,13 @@ jobs:
           git -C "$VCPKG_ROOT" reset --hard ${{ env.ARMV7_VCPKG_COMMIT_ID }}
           # 用 x86 gcc 编 vcpkg 工具本体（host 工具），target 库用交叉编译器
           CC=/usr/bin/gcc CXX=/usr/bin/g++ sh "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
-          # 用一个最小 C 库 port（zlib）验证交叉编译链是否通，先不碰 ffmpeg
+          # 用一个最小 C 库 port（zlib）验证交叉编译链是否通，先不碰 ffmpeg。
+          # 必须在空目录跑：仓库根有 vcpkg.json，vcpkg 会进 manifest 模式，
+          # 该模式下 `vcpkg install <pkg>` 单包参数被拒绝。
           export VCPKG_FORCE_SYSTEM_BINARIES=1
           export CC=arm-linux-gnueabihf-gcc
           export CXX=arm-linux-gnueabihf-g++
+          mkdir -p /tmp/probe-classic && cd /tmp/probe-classic
           "$VCPKG_ROOT/vcpkg" install zlib:arm-linux --x-install-root="$VCPKG_ROOT/installed"
           ls "$VCPKG_ROOT/installed/arm-linux/lib/" | head
           echo "PROBE_OK stage4: vcpkg arm-linux cross-build zlib works"
