@@ -33,6 +33,17 @@ jobs:
           set -euo pipefail
           echo "PROBE: stage1 install cross toolchain"
           sudo dpkg --add-architecture armhf
+          # armhf 包不在 archive/security.ubuntu.com，只在 ports.ubuntu.com。
+          # 用 [arch=] 把 amd64 与 armhf 源分开，否则 apt update 对 armhf 报 404。
+          sudo tee /etc/apt/sources.list > /dev/null <<'SRCEOF'
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ jammy main restricted universe multiverse
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ jammy-updates main restricted universe multiverse
+          deb [arch=amd64] http://security.ubuntu.com/ubuntu/ jammy-security main restricted universe multiverse
+          deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports/ jammy main restricted universe multiverse
+          deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports/ jammy-updates main restricted universe multiverse
+          deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports/ jammy-security main restricted universe multiverse
+          SRCEOF
+          cat /etc/apt/sources.list
           sudo apt-get update
           # 交叉编译器 + 通用构建工具
           sudo apt-get install -y \
