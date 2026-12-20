@@ -2928,7 +2928,10 @@ jobs:
           RUST_TOOLCHAIN_VERSION=$(cargo --version | awk '{print $2}')
           echo "RUST_TOOLCHAIN_VERSION=$RUST_TOOLCHAIN_VERSION" >> $GITHUB_ENV
 
+      # [xiaochen] x86_64 keeps the container; armv7 uses native cross-compile below
+      # (QEMU git dependency fetch hung for >1h on the armv7 container).
       - uses: rustdesk-org/run-on-arch-action@d3fcfbb632b84cf7f6bc772bfaaa2c2f4f8789a8 # no release tag; commit 2026-05-26
+        if: matrix.job.arch == 'x86_64'
         name: Build rustdesk sciter binary for ${{ matrix.job.arch }}
         id: vcpkg
         with:
@@ -3094,6 +3097,80 @@ jobs:
             echo "${SCITER_SHA256:?no pinned SHA-256 for this sciter_arch}  ./Release/libsciter-gtk.so" | sha256sum -c - || exit 1
             export DEB_ARCH=${{ matrix.job.deb_arch }}
             ./build.py --package ./Release
+
+      # [xiaochen] armv7 native cross-compile on x86_64 runner (no QEMU container).
+      # Proven feasible by armv7-cross-probe.yml: stages 1-4 all success.
+      - name: Build rustdesk sciter binary for armv7 (native cross)
+        if: matrix.job.arch == 'armv7'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # --- 1. armhf apt sources + cross toolchain + dev libs ---
+          sudo dpkg --add-architecture armhf
+          sudo tee /etc/apt/sources.list > /dev/null <<'SRCEOF'
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ jammy main restricted universe multiverse
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ jammy-updates main restricted universe multiverse
+          deb [arch=amd64] http://security.ubuntu.com/ubuntu/ jammy-security main restricted universe multiverse
+          deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports/ jammy main restricted universe multiverse
+          deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports/ jammy-updates main restricted universe multiverse
+          deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports/ jammy-security main restricted universe multiverse
+          SRCEOF
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
+            build-essential clang cmake ninja-build pkg-config git curl wget unzip zip xz-utils python3 \
+            libasound2-dev:armhf \
+            libx11-dev:armhf libxcb1-dev:armhf \
+            libxcb-randr0-dev:armhf libxcb-shape0-dev:armhf libxcb-xfixes0-dev:armhf \
+            libxfixes-dev:armhf libxdo-dev:armhf \
+            libdbus-1-dev:armhf libglib2.0-dev:armhf \
+            libgtk-3-dev:armhf libayatana-appindicator3-dev:armhf \
+            libpulse-dev:armhf libva-dev:armhf liblzma-dev:armhf libssl-dev:armhf
+          arm-linux-gnueabihf-gcc --version | head -1
+
+          # --- 2. vcpkg bootstrap (host=x86 gcc) + cross-build arm-linux deps ---
+          git config --global --add safe.directory "*"
+          export VCPKG_ROOT=$PWD/.armv7-vcpkg
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" reset --hard ${{ env.ARMV7_VCPKG_COMMIT_ID }}
+          CC=/usr/bin/gcc CXX=/usr/bin/g++ sh "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+          export VCPKG_FORCE_SYSTEM_BINARIES=1
+          export CC=arm-linux-gnueabihf-gcc
+          export CXX=arm-linux-gnueabihf-g++
+          export USE_AOM_391=1
+          # manifest mode: run at repo root where vcpkg.json lives (no individual pkg args).
+          if ! "$VCPKG_ROOT/vcpkg" install --triplet arm-linux --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "$_1:"; echo "======"; cat "$_1"; echo "======"; echo ""
+            done
+            exit 1
+          fi
+
+          # --- 3. cargo cross-compile armv7 ---
+          python3 ./res/inline-sciter.py
+          export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
+          export CC_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-gcc
+          export CXX_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-g++
+          export AR_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-ar
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_LIBDIR="$VCPKG_ROOT/installed/arm-linux/lib/pkgconfig:/usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig"
+          export BINDGEN_EXTRA_CLANG_ARGS_armv7_unknown_linux_gnueabihf="--target=armv7-unknown-linux-gnueabihf -I/usr/include/arm-linux-gnueabihf"
+          export CARGO_INCREMENTAL=0
+          # thin LTO keeps 32-bit codegen memory bounded (fat LTO OOMs rustc on armv7).
+          export CARGO_PROFILE_RELEASE_LTO=thin
+          export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          cargo build --locked --features inline${{ matrix.job.extra_features }} --release --bins --jobs 1 --target ${{ matrix.job.target }}
+
+          # --- 4. package deb (same as container path) ---
+          mkdir -p ./Release
+          mv ./target/${{ matrix.job.target }}/release/rustdesk ./Release/rustdesk
+          wget -O ./Release/libsciter-gtk.so https://github.com/c-smile/sciter-sdk/raw/f33df075d9eb2f8d252cb88f1b2c8096e56197ed/bin.lnx/${{ matrix.job.sciter_arch }}/libsciter-gtk.so
+          case ${{ matrix.job.sciter_arch }} in
+            arm32) SCITER_SHA256=e68092ef9182ab42c69f0954de5709ccc9266a2e73af47dc1eeab3a5114fe435 ;;
+          esac
+          echo "${SCITER_SHA256:?no pinned SHA-256 for this sciter_arch}  ./Release/libsciter-gtk.so" | sha256sum -c - || exit 1
+          export DEB_ARCH=${{ matrix.job.deb_arch }}
+          ./build.py --package ./Release
 
       - name: Rename rustdesk
         shell: bash
