@@ -1,0 +1,117 @@
+# [xiaochen] armv7 原生交叉编译可行性探针（独立 job，不影响现有编译）
+#
+# 目的：验证在 x86_64 runner 上能否用 arm-linux-gnueabihf 交叉工具链
+#       完成 vcpkg 交叉编译 + Rust armv7 链接，取代慢速 QEMU 容器。
+# 触发：仅 workflow_dispatch（手动），不打 tag、不产出 Release。
+# 判定：每个阶段打印 PROBE_OK / PROBE_FAIL，出结论后决定是否切换主 job。
+name: armv7 cross-compile probe
+
+on:
+  workflow_dispatch:
+
+env:
+  SCITER_RUST_VERSION: "1.75"
+  SCITER_ARMV7_CMAKE_VERSION: "3.29.7"
+  ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836"
+  TARGET: armv7-unknown-linux-gnueabihf
+
+jobs:
+  probe:
+    name: armv7 native cross toolchain probe
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Stage 1 - install cross toolchain and armhf dev libs
+        id: stage1
+        run: |
+          set -euo pipefail
+          echo "PROBE: stage1 install cross toolchain"
+          sudo dpkg --add-architecture armhf
+          sudo apt-get update
+          # 交叉编译器 + 通用构建工具
+          sudo apt-get install -y \
+            gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
+            binutils-arm-linux-gnueabihf \
+            build-essential clang cmake ninja-build pkg-config \
+            git curl wget unzip zip xz-utils python3
+          # armhf 架构的关键 dev 库（alsa/x11/dbus 等，Rust crate 通过 pkg-config 找）
+          sudo apt-get install -y \
+            libasound2-dev:armhf \
+            libx11-dev:armhf libxcb1-dev:armhf \
+            libxcb-randr0-dev:armhf libxcb-shape0-dev:armhf libxcb-xfixes0-dev:armhf \
+            libxfixes-dev:armhf libxdo-dev:armhf \
+            libdbus-1-dev:armhf libglib2.0-dev:armhf \
+            libgtk-3-dev:armhf libayatana-appindicator3-dev:armhf \
+            libpulse-dev:armhf libva-dev:armhf liblzma-dev:armhf libssl-dev:armhf
+          arm-linux-gnueabihf-gcc --version | head -1
+          echo "PROBE_OK stage1: cross toolchain + armhf libs installed"
+
+      - name: Stage 2 - verify pkg-config finds armhf libs
+        id: stage2
+        run: |
+          set -euo pipefail
+          echo "PROBE: stage2 pkg-config cross check"
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_LIBDIR=/usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig
+          for lib in alsa x11 dbus-1 glib-2.0; do
+            if pkg-config --exists "$lib"; then
+              echo "  OK $lib -> $(pkg-config --variable=libdir $lib)"
+            else
+              echo "  MISSING $lib"
+              echo "PROBE_FAIL stage2: $lib not found via pkg-config"
+              exit 1
+            fi
+          done
+          echo "PROBE_OK stage2: armhf libs visible to pkg-config"
+
+      - name: Stage 3 - install Rust target and verify linker
+        id: stage3
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.SCITER_RUST_VERSION }}
+          targets: ${{ env.TARGET }}
+
+      - name: Stage 3b - compile a tiny armv7 hello with cross linker
+        id: stage3b
+        run: |
+          set -euo pipefail
+          echo "PROBE: stage3b tiny cross compile"
+          cat > /tmp/hello.rs <<'EOF'
+          fn main() { println!("armv7 cross works"); }
+          EOF
+          rustc --target ${{ env.TARGET }} -C linker=arm-linux-gnueabihf-gcc /tmp/hello.rs -o /tmp/hello-armv7
+          file /tmp/hello-armv7
+          echo "PROBE_OK stage3b: rustc armv7 cross compile + link works"
+
+      - name: Stage 4 - bootstrap vcpkg and cross-build a small arm-linux port
+        id: stage4
+        run: |
+          set -euo pipefail
+          echo "PROBE: stage4 vcpkg arm-linux cross build"
+          export VCPKG_ROOT=$PWD/.probe-vcpkg
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" reset --hard ${{ env.ARMV7_VCPKG_COMMIT_ID }}
+          # 用 x86 gcc 编 vcpkg 工具本体（host 工具），target 库用交叉编译器
+          CC=/usr/bin/gcc CXX=/usr/bin/g++ sh "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+          # 用一个最小 C 库 port（zlib）验证交叉编译链是否通，先不碰 ffmpeg
+          export VCPKG_FORCE_SYSTEM_BINARIES=1
+          export CC=arm-linux-gnueabihf-gcc
+          export CXX=arm-linux-gnueabihf-g++
+          "$VCPKG_ROOT/vcpkg" install zlib:arm-linux --x-install-root="$VCPKG_ROOT/installed"
+          ls "$VCPKG_ROOT/installed/arm-linux/lib/" | head
+          echo "PROBE_OK stage4: vcpkg arm-linux cross-build zlib works"
+
+      - name: Stage 5 - probe summary
+        if: always()
+        run: |
+          echo "=== PROBE SUMMARY ==="
+          echo "stage1 (cross toolchain): ${{ steps.stage1.outcome }}"
+          echo "stage2 (pkg-config armhf): ${{ steps.stage2.outcome }}"
+          echo "stage3b (rustc cross link): ${{ steps.stage3b.outcome }}"
+          echo "stage4 (vcpkg arm-linux): ${{ steps.stage4.outcome }}"
