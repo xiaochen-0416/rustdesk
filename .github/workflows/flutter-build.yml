@@ -3118,7 +3118,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
-            build-essential clang cmake ninja-build pkg-config git curl wget unzip zip xz-utils python3 \
+            build-essential clang cmake ninja-build pkg-config git curl wget unzip zip xz-utils python3 nasm \
             libasound2-dev:armhf \
             libx11-dev:armhf libxcb1-dev:armhf \
             libxcb-randr0-dev:armhf libxcb-shape0-dev:armhf libxcb-xfixes0-dev:armhf \
