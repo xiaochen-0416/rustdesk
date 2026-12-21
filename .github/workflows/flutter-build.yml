@@ -3135,8 +3135,10 @@ jobs:
           git -C "$VCPKG_ROOT" reset --hard ${{ env.ARMV7_VCPKG_COMMIT_ID }}
           CC=/usr/bin/gcc CXX=/usr/bin/g++ sh "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
           export VCPKG_FORCE_SYSTEM_BINARIES=1
-          export CC=arm-linux-gnueabihf-gcc
-          export CXX=arm-linux-gnueabihf-g++
+          # [xiaochen] Do NOT set global CC/CXX here: vcpkg builds host tools
+          # (aom:x64-linux etc.) with the host compiler, and a global arm CC would
+          # make them fail (-msse2/emmintrin.h). The built-in linux.cmake toolchain
+          # auto-selects arm-linux-gnueabihf-gcc for the arm-linux triplet only.
           export USE_AOM_391=1
           # manifest mode: run at repo root where vcpkg.json lives (no individual pkg args).
           # [xiaochen] disable GHA binary cache: this step does not export ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL.
