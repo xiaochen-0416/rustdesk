@@ -3127,7 +3127,7 @@ jobs:
             libgtk-3-dev:armhf libayatana-appindicator3-dev:armhf \
             libpulse-dev:armhf libva-dev:armhf liblzma-dev:armhf libssl-dev:armhf \
             libgstreamer1.0-dev:armhf libgstreamer-plugins-base1.0-dev:armhf \
-            libclang-dev
+            libunwind-dev:armhf libclang-dev
           # [xiaochen] gstreamer-1.0.pc (armhf) needed by gstreamer-sys; libclang-dev by bindgen
           arm-linux-gnueabihf-gcc --version | head -1
 
