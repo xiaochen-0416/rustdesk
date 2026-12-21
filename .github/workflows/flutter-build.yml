@@ -3139,6 +3139,8 @@ jobs:
           export CXX=arm-linux-gnueabihf-g++
           export USE_AOM_391=1
           # manifest mode: run at repo root where vcpkg.json lives (no individual pkg args).
+          # [xiaochen] disable GHA binary cache: this step does not export ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL.
+          export VCPKG_BINARY_SOURCES=clear
           if ! "$VCPKG_ROOT/vcpkg" install --triplet arm-linux --x-install-root="$VCPKG_ROOT/installed"; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
               echo "$_1:"; echo "======"; cat "$_1"; echo "======"; echo ""
